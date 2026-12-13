@@ -1,0 +1,166 @@
+/* Quiet theme (Settings › Display › Theme): black ground, quiet graphite chrome, one amber accent.
+   Colour lives in the content (album art), not in the chrome: every metric draws in one neutral, labels are plain
+   sentence-case text, cards are flat with a hairline and no glow. The amber accent marks the one thing that matters:
+   the selection, a live session's status light, a figure that needs attention.
+   The selectors sit on <html> because widgets read the metric colours from document.documentElement.
+   This file targets Chromium 83 like the rest of the panel: no :is(), selector lists in :not(), color-mix() or inset.
+   Fonts (SIL OFL 1.1, licence next to them in fonts/): Geist for text, Geist Mono for figures. */
+
+@font-face { font-family: "PB Quiet"; src: url("fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "PB Quiet Mono"; src: url("fonts/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+
+html[data-theme="quiet"] {
+  --bg: #000;
+  --card-rgb: 236, 236, 234;
+  --card-alpha: .065;
+  --card-hi: rgba(236, 236, 234, .1);
+  --line: rgba(236, 236, 234, .08);
+  --text: #ececea;
+  --muted: #a1a19c;
+  --dim: #80807a;
+  /* one neutral for every metric: the numbers carry the meaning, not a rainbow of series colours */
+  --cpu: #c9c9c4;
+  --gpu: #c9c9c4;
+  --ram: #c9c9c4;
+  --swap: #a1a19c;
+  --net: #c9c9c4;
+  --up: #a1a19c;
+  --ping: #a1a19c;
+  --gputemp: #c9c9c4;
+  --hotspot: #d9654b;
+  --gpupower: #a1a19c;
+  --gpuclock: #a1a19c;
+  --cputemp: #c9c9c4;
+  --cpupower: #a1a19c;
+  /* status colours keep their meaning, toned down to sit inside the palette */
+  --ok: #7fb48f;
+  --warn: #f0a63a;
+  --err: #d9654b;
+  --info: #8fa7d6;
+  --signal: #f0a63a;
+  --ambient: 240, 166, 58;
+  --theme-font: "PB Quiet", system-ui, sans-serif;
+}
+html[data-theme="quiet"] body { background: #000; }
+
+/* ---------- type ---------- */
+html[data-theme="quiet"] body,
+html[data-theme="quiet"] .w,
+html[data-theme="quiet"] button,
+html[data-theme="quiet"] input,
+html[data-theme="quiet"] textarea,
+html[data-theme="quiet"] select {
+  font-family: "PB Quiet", system-ui, sans-serif;
+}
+/* figures in the mono, with even digit widths so changing numbers do not jitter */
+html[data-theme="quiet"] .clock,
+html[data-theme="quiet"] .t-val b,
+html[data-theme="quiet"] .q-pct {
+  font-family: "PB Quiet Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme="quiet"] .clock { font-weight: 400; letter-spacing: -0.05em; }
+html[data-theme="quiet"] .clock .colon { opacity: .45; }
+html[data-theme="quiet"] .t-val b,
+html[data-theme="quiet"] .q-pct { font-weight: 400; letter-spacing: -0.03em; }
+
+/* labels: plain sentence-case text in the muted colour, never tracked capitals in a series colour */
+html[data-theme="quiet"] .w-title,
+html[data-theme="quiet"] .s-label,
+html[data-theme="quiet"] .m-app,
+html[data-theme="quiet"] .gh-sec,
+html[data-theme="quiet"] .session-section,
+html[data-theme="quiet"] .session-cell span,
+html[data-theme="quiet"] .conv-h,
+html[data-theme="quiet"] .conv-who,
+html[data-theme="quiet"] .wc-n,
+html[data-theme="quiet"] .cd-l,
+html[data-theme="quiet"] .an-l,
+html[data-theme="quiet"] .dc-kind,
+html[data-theme="quiet"] .dcf-cap,
+html[data-theme="quiet"] .ag-day,
+html[data-theme="quiet"] .nu-when,
+html[data-theme="quiet"] .al-day,
+html[data-theme="quiet"] .ac-title,
+html[data-theme="quiet"] .cl-ed-title,
+html[data-theme="quiet"] .ls-mini .ls-k,
+html[data-theme="quiet"] .g-label,
+html[data-theme="quiet"] .t-label,
+html[data-theme="quiet"] .sq-label,
+html[data-theme="quiet"] .sq-head,
+html[data-theme="quiet"] .hm-column-head {
+  text-transform: none;
+  letter-spacing: .01em;
+  font-weight: 500;
+  color: var(--muted);
+}
+html[data-theme="quiet"] .w-title,
+html[data-theme="quiet"] .s-label { font-size: 12px; }
+
+/* ---------- surfaces ---------- */
+/* no coloured ambient wash behind the page: the album art keeps its colour inside its own frame */
+html[data-theme="quiet"] body::before { background: none; }
+/* shortcut keys: one quiet surface and a hairline, the icon in the text colour, not a colour per key */
+html[data-theme="quiet"] .key {
+  background: var(--tile-card, var(--card));
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+html[data-theme="quiet"] .key:not(.toggle):not(.k-cover)::before { opacity: 0; }
+html[data-theme="quiet"] .key:active { filter: none; background: var(--card-hi); }
+html[data-theme="quiet"] .card {
+  background: var(--tile-card, var(--card));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: none;
+}
+html[data-theme="quiet"] .card,
+html[data-theme="quiet"] .w {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* meta badges become quiet text, not coloured pills */
+html[data-theme="quiet"] .stale-badge,
+html[data-theme="quiet"] .dcf-badge,
+html[data-theme="quiet"] .dcb-badge {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+
+/* rings draw flat, without a glow, in the one neutral */
+html[data-theme="quiet"] .g-dial .fg,
+html[data-theme="quiet"] .q-dial .fg { filter: none; stroke-width: 6; }
+
+/* ---------- status lights: the theme's one signature ---------- */
+/* a small amber light for what is live, no glow; finished and idle are a hollow ring */
+html[data-theme="quiet"] .dot.on { background: var(--accent); box-shadow: none; }
+html[data-theme="quiet"] .sess {
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom-color: var(--line);
+  border-radius: 0;
+}
+html[data-theme="quiet"] .sess .st { width: 7px; height: 7px; flex-basis: 7px; box-shadow: none; }
+html[data-theme="quiet"] .sess.busy .st,
+html[data-theme="quiet"] .sess.shell .st { background: var(--accent); box-shadow: none; }
+html[data-theme="quiet"] .sess.waiting {
+  border: 1px solid rgba(240, 166, 58, .35);
+  background: rgba(240, 166, 58, .06);
+  border-radius: 12px;
+}
+html[data-theme="quiet"] .sess.waiting .st { background: var(--accent); box-shadow: 0 0 0 3px rgba(240, 166, 58, .18); }
+html[data-theme="quiet"] .sess.completed .st,
+html[data-theme="quiet"] .sess.stopped .st { background: transparent; box-shadow: inset 0 0 0 1px var(--dim); }
+html[data-theme="quiet"] .sess .ds,
+html[data-theme="quiet"] .sess.busy .ds { color: var(--muted); }
+html[data-theme="quiet"] .sess.waiting .ds { color: var(--accent); }
+html[data-theme="quiet"] .sess.failed .st { background: transparent; box-shadow: inset 0 0 0 1.5px var(--err); }
+
+/* ---------- motion ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-theme="quiet"] .card { transition: background-color .2s ease, border-color .2s ease; }
+}
