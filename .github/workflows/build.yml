@@ -30,6 +30,18 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle   # the Gradle distribution and dependencies, so a download hiccup does not fail the build
+      # fork: sign every debug APK with one fixed key (repo secret), so a new build installs over the old app
+      - name: Restore the fixed debug signing key
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            echo "$DEBUG_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "fixed debug key restored"
+          else
+            echo "no DEBUG_KEYSTORE_B64 secret: Gradle makes a new debug key"
+          fi
       - name: Check Android API compatibility and build debug APK
         working-directory: android
         run: |
