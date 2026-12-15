@@ -1644,6 +1644,25 @@ html.beat-4 .obs-pill.on .obs-led { box-shadow: 0 0 34px rgba(239, 68, 68, .9); 
 .dcb-sub { font-size: 13px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dcb-btn { position: relative; }
 .dcb-btn.share.live { background: #f23f43; }
+/* Discord widget, "keys" layout (fork): Mute, Deafen and Share as three big keys */
+.dck-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; height: 100%; }
+@container (max-aspect-ratio: 1/2) { .dck-row { grid-template-columns: 1fr; } }
+.dck-key { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 4px; min-width: 0; min-height: 0;
+  padding: 14px 16px; border-radius: 16px; border: 1px solid var(--line); background: rgba(var(--card-rgb), .05); color: var(--text);
+  font: inherit; font-size: 15px; font-weight: 500; text-align: left; transition: transform .08s, background .15s, border-color .15s; }
+.dck-key .dck-ic { width: 26px; height: 26px; margin-bottom: auto; color: var(--muted); }
+.dck-dot { position: absolute; top: 14px; right: 14px; width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--dim); box-sizing: border-box; }
+.dck-l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.dck-sub { font-size: 12px; font-weight: 400; color: var(--muted); }
+.dck-key:active { transform: scale(.96); }
+.dck-key:disabled { opacity: .45; }
+.dck-key.busy { opacity: .6; }
+.dck-key.on { border-color: color-mix(in srgb, var(--err) 70%, transparent); background: color-mix(in srgb, var(--err) 10%, transparent); }
+.dck-key.on .dck-ic { color: var(--err); }
+.dck-key.on .dck-dot { border: 0; background: var(--err); }
+.dck-key.share.live { border-color: var(--accent, var(--warn)); background: color-mix(in srgb, var(--accent, var(--warn)) 9%, transparent); color: var(--accent, var(--warn)); }
+.dck-key.share.live .dck-ic { color: var(--accent, var(--warn)); }
+.dck-key.share.live .dck-dot { border: 0; background: var(--accent, var(--warn)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent, var(--warn)) 18%, transparent); }
 .dcb-dot { position: absolute; top: 2px; inset-inline-end: 2px; width: 12px; height: 12px; border-radius: 50%; background: #f23f43; box-shadow: 0 0 0 2px var(--dcb-ring); }
 /* less room: Sound goes first, then Chat, then Stop (Mic and Leave stay) */
 @container (max-width: 640px) { .dcb-btns.n5 .dcb-btn.deafen { display: none; } }

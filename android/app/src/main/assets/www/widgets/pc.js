@@ -1367,12 +1367,112 @@ W['discord-pings'] = {
 
 
 // Discord through the desktop app on the PC: the voice channel / call you are in, who is there, mute / deafen / leave,
+// The Discord widget's "keys" layout (fork): only Mute, Deafen and Share as three big keys. A press shows its new
+// state at once and the agent's answer settles it afterwards; Share asks Discord for its picker on the computer, and
+// while you share the same key stops it. Same agent endpoints and the same Control rules as the other layouts.
+const dcKeys = {
+  create(box, { page }) {
+    box.classList.add('dck');
+    let data = null, share = null, lastKey = '', destroyed = false;
+    const want = {}; // presses not yet confirmed by the agent: kind -> the state shown meanwhile
+    let shareBusy = false, shareWaiting = false, shareNext = 0;
+    const load = async () => { try { data = await api('/discord'); } catch (_) {} };
+    const loadShare = async () => {
+      shareWaiting = true;
+      try { share = await api('/discord/share', undefined, 8000); } catch (_) {} finally { shareWaiting = false; }
+    };
+    const state = () => {
+      const s = data?.snapshot || {};
+      let muted = !!s.muted, deafened = !!s.deafened;
+      if ('deafen' in want) { deafened = want.deafen; if (deafened) muted = true; }
+      if ('mute' in want) { muted = want.mute; if (!muted) deafened = false; }
+      return { muted: muted || deafened, deafened };
+    };
+    const press = async (kind) => {
+      if (kind in want) return; // one press at a time per key: a double tap must not toggle twice
+      haptic();
+      const now = state();
+      want[kind] = kind === 'mute' ? !now.muted : !now.deafened;
+      render(true);
+      await dcPost(kind);
+      await load();
+      delete want[kind];
+      if (!destroyed) render(true);
+    };
+    const pressShare = async () => {
+      if (shareBusy) return;
+      haptic();
+      const live = !!share?.active;
+      shareBusy = true; render(true);
+      await dcShareAct(live ? 'stop' : 'pick');
+      // Discord takes a moment to start a share picked on the computer: ask again soon, then on the usual beat
+      await loadShare();
+      shareBusy = false; shareNext = Date.now() + 1500;
+      if (!destroyed) render(true);
+    };
+    const key = (cls, ic, label, sub, on, enabled, onTap) => {
+      const b = labelled(h('button', 'dck-key ' + cls + (on ? ' on' : ''),
+        h('span', 'dck-dot'), icon(ic, 'dck-ic'), h('span', 'dck-l', label), sub ? h('span', 'dck-sub', sub) : null), label);
+      b.setAttribute('aria-pressed', String(!!on));
+      if (enabled) b.addEventListener('click', onTap); else b.disabled = true;
+      return b;
+    };
+    const render = (force = false) => {
+      if (destroyed) return;
+      const s = data?.snapshot;
+      if (!data || !data.enabled || !s?.connected || !s.channelId) {
+        const msg = !data ? t('w.loading') : !data.enabled ? t('w.discord.turnOn') : !s?.connected ? (s?.error || t('panel.connecting')) : t('w.discord.notInChannel');
+        const k = 'empty:' + msg;
+        if (!force && k === lastKey) return;
+        lastKey = k; share = null;
+        box.replaceChildren(h('div', 'empty', msg));
+        return;
+      }
+      const ctl = !!data.control;
+      const { muted, deafened } = state();
+      const live = !!share?.active;
+      const canShare = !!data.share;
+      const k = JSON.stringify([s.channelName, muted, deafened, ctl, live, canShare, shareBusy, Object.keys(want)]);
+      if (!force && k === lastKey) return;
+      lastKey = k;
+      const shareKey = live
+        ? key('share live', 'screen-share-off', t('w.discord.shareStop'), t('w.discord.live'), true, ctl && !shareBusy, pressShare)
+        : key('share', 'screen-share', t('w.discord.share'), null, false, ctl && canShare && !shareBusy, pressShare);
+      if (shareBusy) shareKey.classList.add('busy');
+      if (!live && !canShare) shareKey.title = t('w.discord.shareOff');
+      box.replaceChildren(h('div', 'dck-row',
+        key('mute', muted ? 'mic-off' : 'mic', t(muted ? 'w.discord.micOff' : 'w.discord.mic'), null, muted, ctl, () => press('mute')),
+        key('deafen', deafened ? 'headphone-off' : 'headphones', t(deafened ? 'w.discord.soundOff' : 'w.discord.sound'), null, deafened, ctl, () => press('deafen')),
+        shareKey));
+    };
+    const visible = () => dcVisible(box, page);
+    let next = 0, asking = false, shown = false;
+    const poll = () => {
+      const now = visible();
+      if (now && !shown) next = 0;
+      shown = now;
+      if (asking || !now || Date.now() < next) return;
+      asking = true;
+      load().then(() => { asking = false; next = Date.now() + (data?.snapshot?.channelId ? 700 : 2000); render(); });
+    };
+    const pollShare = () => {
+      if (!data?.share || !data.snapshot?.channelId) { if (share) { share = null; render(); } return; }
+      if (shareWaiting || shareBusy || !visible() || Date.now() < shareNext) return;
+      shareNext = Date.now() + 3000;
+      loadShare().then(() => render());
+    };
+    render(true);
+    return { update: () => { if (destroyed) return; poll(); pollShare(); }, destroy: () => { destroyed = true; } };
+  },
+};
+
 // voice channels to join and recent notifications. Buttons only work when the widget allows control.
 W.discord = {
   needs: ['tick', 'fast'],
   create(box, ctx) {
     // "focus" (Side by side, a choice) is its own body above; "list", the default, is below
     if (ctx.o.layout === 'focus') return dcFocus.create(box, ctx);
+    if (ctx.o.layout === 'keys') return dcKeys.create(box, ctx);
     const { o, page, w } = ctx;
     let data = null, lastKey = '', busy = null;
     const open = new Set(); // servers whose channels are unfolded

@@ -646,6 +646,7 @@ window.PhoneBoxLocaleData = Object.assign(window.PhoneBoxLocaleData || {}, {
       "Allow ending processes from the phone": "Telefondan işlem sonlandırmaya izin ver",
       "Allow mute, deafen, leave and joining from the phone": "Telefondan sessize alma, sağırlaştırma, ayrılma ve katılmaya izin ver",
       "Side by side: the current channel with call buttons, and channels, chat and screen share": "Yan yana: arama düğmeleriyle bulunduğunuz kanal; kanallar, sohbet ve ekran paylaşımı",
+      "Just three keys: Mute, Deafen and Share": "Yalnızca üç tuş: Mikrofon, Ses ve Paylaşım",
       "Servers and their channels in a list": "Sunucular ve kanalları bir listede",
       "Discord current channel": "Discord'da bulunduğunuz kanal",
       "The voice channel you are in, who is there and mute / deafen / leave (with screen share and chat when they are on) as a bar that fits any size. Outside a voice channel it hides and the widgets next to it take its place.": "Bulunduğunuz ses kanalı, orada kimlerin olduğu ve sessize alma / sağırlaştırma / ayrılma (açıksa ekran paylaşımı ve sohbetle birlikte), her boyuta uyan bir şerit olarak. Ses kanalı dışındayken gizlenir ve yanındaki widget'lar yerini alır.",
