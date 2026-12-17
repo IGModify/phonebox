@@ -153,6 +153,40 @@ public class ConfigTests
         Assert.Equal("work", Assert.Single(c.Claude.ExtraCredentialDirs).Label);
     }
 
+    [Fact]
+    public void ExtraCodexHomesAreNormalizedLikeTheClaudeFoldersAndNeverReachThePhone()
+    {
+        string Dir(string name) => Path.Combine(Path.GetTempPath(), name); // fully qualified on every platform
+        var c = Load(JsonSerializer.Serialize(new { codexBar = new { extraCodexHomes = new object?[]
+        {
+            new { label = " work ", dir = " ~/.codex-work " }, new { label = "", dir = Dir("blank") }, new { label = "y", dir = "" },
+            new { label = "again", dir = "~/.codex-work/" }, new { label = "relative", dir = "codex-x" },
+            new { label = "default", dir = "~/.codex" }, new { label = "dots", dir = "~/x/../.codex" }, null,
+            new { label = "WORK", dir = Dir("b") }, new { label = "a-label-longer-than-twenty", dir = Dir("c") },
+            new { label = "nul", dir = Dir("a\0b") }, new { label = "home", dir = Dir("codex-home") },
+        } } }));
+        Assert.Equal(["work", "home"], c.CodexBar.ExtraCodexHomes.Select(d => d.Label));
+        Assert.Equal("~/.codex-work", c.CodexBar.ExtraCodexHomes[0].Dir);
+        Assert.Empty(Load("{}").CodexBar.ExtraCodexHomes);
+
+        var many = Load(JsonSerializer.Serialize(new { codexBar = new { extraCodexHomes =
+            Enumerable.Range(0, 12).Select(i => new { label = "p" + i, dir = Dir("codex-" + i) }) } }));
+        Assert.Equal(10, many.CodexBar.ExtraCodexHomes.Length);
+
+        // the phone gets the rest of codexBar, never a folder
+        var json = JsonSerializer.Serialize(c.ToPublic(), ConfigStore.WriteOpts);
+        Assert.DoesNotContain("codex-work", json);
+        Assert.DoesNotContain("codex-home", json);
+        Assert.False(JsonSerializer.SerializeToElement(c.ToPublic(), ConfigStore.WriteOpts).GetProperty("codexBar").TryGetProperty("extraCodexHomes", out _));
+
+        // every other codexBar field reaches the phone, so a new one is not dropped without notice
+        // null fields too: WriteOpts would leave a null default out of both lists
+        var all = new JsonSerializerOptions(ConfigStore.WriteOpts) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.Never };
+        var full = JsonSerializer.SerializeToElement(new CodexBarConfig(), all).EnumerateObject().Select(p => p.Name);
+        var phone = JsonSerializer.SerializeToElement(new CodexBarConfig().ForPhone(), all).EnumerateObject().Select(p => p.Name);
+        Assert.Equal(full.Where(n => n != "extraCodexHomes").Order(), phone.Order());
+    }
+
     [Fact(DisplayName = "A batteries section that is not an object reads as the defaults, and the rest still loads")]
     public void ABatteriesSectionThatIsNotAnObjectReadsAsTheDefaults()
     {
@@ -582,6 +616,24 @@ public class ConfigTests
         Assert.False(Load("""{ "display": { "confirmHighRiskSecondTap": false } }""").Display.ConfirmHighRiskSecondTap);
         var display = JsonSerializer.SerializeToElement(Load("{}").ToPublic(), ConfigStore.WriteOpts).GetProperty("display");
         Assert.True(display.GetProperty("confirmHighRiskSecondTap").GetBoolean());
+    }
+
+    // #1666: pages in a ring stay off by default and reach the phone through ToPublic
+    [Fact]
+    public void RingPagesDefaultsOffAndIsPublic()
+    {
+        Assert.False(Load("{}").Display.RingPages);
+        // a malformed value reads as off and the rest of the file still loads (a failed load would give the defaults)
+        foreach (var bad in new[] { "null", "\"yes\"" })
+        {
+            var c = Load($$"""{ "display": { "ringPages": {{bad}}, "idleReturnSec": 41 } }""");
+            Assert.False(c.Display.RingPages);
+            Assert.Equal(41, c.Display.IdleReturnSec);
+        }
+        var on = Load("""{ "display": { "ringPages": true } }""");
+        Assert.True(on.Display.RingPages);
+        var display = JsonSerializer.SerializeToElement(on.ToPublic(), ConfigStore.WriteOpts).GetProperty("display");
+        Assert.True(display.GetProperty("ringPages").GetBoolean());
     }
 
     [Fact]
@@ -1102,6 +1154,7 @@ public class LanTests
     [InlineData("/api/shortcuts/test", false)]
     [InlineData("/api/shortcuts/icon", true)]
     [InlineData("/api/settings/shortcut-icon", false)]
+    [InlineData("/api/settings/output-icon", false)]
     [InlineData("/api/claude/hook", false)]
     [InlineData("/api/codex/hook", false)]
     [InlineData("/api/hooks/copilot/permission", true)]
@@ -1430,6 +1483,44 @@ public class Hour12ConfigTests
     }
 }
 
+public class ArtTintConfigTests
+{
+    // display.artTint was an on/off switch before its levels (#1802): a saved true/false reads as subtle/off and is written
+    // back the same, so shipped configs need no migration and an older phone app (artTint !== false) keeps working.
+    [Theory]
+    [InlineData("{}", "subtle", JsonValueKind.True)]
+    [InlineData("""{"display":{"artTint":true}}""", "subtle", JsonValueKind.True)]
+    [InlineData("""{"display":{"artTint":false}}""", "off", JsonValueKind.False)]
+    [InlineData("""{"display":{"artTint":"subtle"}}""", "subtle", JsonValueKind.True)]
+    [InlineData("""{"display":{"artTint":"off"}}""", "off", JsonValueKind.False)]
+    [InlineData("""{"display":{"artTint":"vivid"}}""", "vivid", JsonValueKind.String)]
+    [InlineData("""{"display":{"artTint":" Immersive "}}""", "immersive", JsonValueKind.String)]
+    [InlineData("""{"display":{"artTint":"bogus"}}""", "subtle", JsonValueKind.True)]
+    [InlineData("""{"display":{"artTint":null}}""", "subtle", JsonValueKind.True)]
+    [InlineData("""{"display":{"artTint":3}}""", "subtle", JsonValueKind.True)]
+    public void DisplayArtTintReadsTheOldSwitchAndKeepsItsWireType(string inputJson, string expectedNormalized, JsonValueKind expectedWrittenKind)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"phonebox-tint-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(path, "{}");
+            var store = new ConfigStore(path);
+            Assert.Null(store.Save(inputJson));
+            Assert.Equal(expectedNormalized, store.Get().Display.ArtTint);
+
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            var prop = doc.RootElement.GetProperty("display").GetProperty("artTint");
+            Assert.Equal(expectedWrittenKind, prop.ValueKind);
+            if (expectedWrittenKind == JsonValueKind.String) Assert.Equal(expectedNormalized, prop.GetString());
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".bak");
+        }
+    }
+}
+
 public class ControlsSideConfigTests
 {
     [Theory]
@@ -1517,6 +1608,34 @@ public class PageBarConfigTests
             var store = new ConfigStore(path);
             Assert.Null(store.Save(inputJson));
             Assert.Equal((bar, side), (store.Get().Display.PageBar, store.Get().Display.PageBarSide));
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".bak");
+        }
+    }
+}
+
+public class PageAnimationConfigTests
+{
+    [Theory]
+    [InlineData("{}", "slide")]
+    [InlineData("""{"display":{"pageAnimation":"fade"}}""", "fade")]
+    [InlineData("""{"display":{"pageAnimation":"zoom"}}""", "zoom")]
+    [InlineData("""{"display":{"pageAnimation":"slide"}}""", "slide")]
+    [InlineData("""{"display":{"pageAnimation":"spin"}}""", "slide")]
+    [InlineData("""{"display":{"pageAnimation":null}}""", "slide")]
+    [InlineData("""{"display":{"pageAnimation":3}}""", "slide")]
+    public void APageAnimationThePanelDoesNotKnowIsSavedAsTheDefault(string inputJson, string animation)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"phonebox-pageanimation-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(path, "{}");
+            var store = new ConfigStore(path);
+            Assert.Null(store.Save(inputJson));
+            Assert.Equal(animation, store.Get().Display.PageAnimation);
         }
         finally
         {

@@ -50,6 +50,9 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
     /// <summary>The clock rules time their "for", release and hold with (ms); the tests move it by hand.</summary>
     internal Func<long> Ticks = () => Environment.TickCount64;
 
+    /// <summary>The phone's latest battery report; the tests give their own instead of the shared one.</summary>
+    internal Func<PhoneBatteryReport?> PhoneReport = () => ChargeGuard.LastReport;
+
     /// <summary>Ids of the rules whose condition holds right now (the phone keeps a rule's page only while it is listed).</summary>
     public IReadOnlyList<string> Active() => _active;
 
@@ -288,6 +291,19 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
         report?.Temp is { } temp && nowMs - report.At < PhoneReportFreshMs && temp >= (limit ?? 40)
             ? (true, $"Phone battery {temp:0} °C") : (false, "");
 
+    /// <summary>
+    /// The phone's battery level (the panel's battery report) at or below the limit (20 % by default) while the phone is not
+    /// charging, like the device battery condition. Only a recent report counts, so a phone that went away does not stay "low".
+    /// </summary>
+    internal static (bool Holds, string Detail) PhoneBatteryBelow(PhoneBatteryReport? report, double? limit, long nowMs) =>
+        report is not null && nowMs - report.At < PhoneReportFreshMs && !report.Plugged && report.Level <= (limit ?? 20)
+            ? (true, $"Phone battery {report.Level}%") : (false, "");
+
+    /// <summary>The phone's battery level at or above the limit (80 % by default), charging or not; a recent report only.</summary>
+    internal static (bool Holds, string Detail) PhoneBatteryAbove(PhoneBatteryReport? report, double? limit, long nowMs) =>
+        report is not null && nowMs - report.At < PhoneReportFreshMs && report.Level >= (limit ?? 80)
+            ? (true, $"Phone battery {report.Level}%") : (false, "");
+
     /// <param name="latched">A push comparison with a release value crossed its threshold on the last pass and still holds
     /// until the value comes back over the release value.</param>
     /// <param name="subjects">For conditions that can move from one thing to another while they hold (the calendar's next
@@ -356,7 +372,11 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
             case "cpu-temp-above":
                 return CpuTempAbove(system.Snapshot()?.CpuTemp, r.Value);
             case "phone-battery-temp-above":
-                return PhoneBatteryTempAbove(ChargeGuard.LastReport, r.Value, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                return PhoneBatteryTempAbove(PhoneReport(), r.Value, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            case "phone-battery-below":
+                return PhoneBatteryBelow(PhoneReport(), r.Value, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            case "phone-battery-above":
+                return PhoneBatteryAbove(PhoneReport(), r.Value, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             case "cpu-above":
             {
                 var cpu = system.Snapshot()?.Cpu;
@@ -377,6 +397,47 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
                     if (names.Length > 0 && !names.Any(n => q.Id.Contains(n, StringComparison.OrdinalIgnoreCase) || q.Name.Contains(n, StringComparison.OrdinalIgnoreCase))) continue;
                     var hit = q.Limits.Where(l => l.Percent >= limit).OrderByDescending(l => l.Percent).FirstOrDefault();
                     if (hit is not null) return (true, $"{q.Name} {hit.Label} {hit.Percent:0}%");
+                }
+                return (false, "");
+            }
+            case "quota-below":
+            {
+                // what is left of the window, not what is used: "20% or less left" is above 80% used
+                var limit = r.Value ?? 20;
+                foreach (var q in quotas.Snapshot())
+                {
+                    if (names.Length > 0 && !names.Any(n => q.Id.Contains(n, StringComparison.OrdinalIgnoreCase) || q.Name.Contains(n, StringComparison.OrdinalIgnoreCase))) continue;
+                    var hit = q.Limits.Where(l => 100 - l.Percent <= limit).OrderByDescending(l => l.Percent).FirstOrDefault();
+                    if (hit is not null) return (true, $"{q.Name} {hit.Label} {Math.Max(0, 100 - hit.Percent):0}% left");
+                }
+                return (false, "");
+            }
+            case "quota-error":
+            {
+                // a key that was refused, a provider that answered with an error, an account without a key: the card says so
+                foreach (var q in quotas.Snapshot())
+                {
+                    if (string.IsNullOrWhiteSpace(q.Error)) continue;
+                    if (names.Length > 0 && !names.Any(n => q.Id.Contains(n, StringComparison.OrdinalIgnoreCase) || q.Name.Contains(n, StringComparison.OrdinalIgnoreCase))) continue;
+                    return (true, $"{q.Name}: {q.Error}");
+                }
+                return (false, "");
+            }
+            case "quota-stale":
+            {
+                // a reading older than N minutes, for a provider an enabled page still shows: a provider that was switched
+                // off on purpose is not polled, so its old reading is not stale. An error keeps the old UpdatedAt (a failed
+                // refresh), which is exactly the reading that stopped refreshing: it counts here as well as in quota-error.
+                var minutes = r.Value ?? 60;
+                var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                var cfg = config.Get();
+                foreach (var q in quotas.Snapshot())
+                {
+                    if (names.Length > 0 && !names.Any(n => q.Id.Contains(n, StringComparison.OrdinalIgnoreCase) || q.Name.Contains(n, StringComparison.OrdinalIgnoreCase))) continue;
+                    if (q.UpdatedAt is not { } updated) continue; // never read: no age yet
+                    if (!cfg.ShowsQuota(q.Id)) continue;
+                    if (now - updated < minutes * 60_000L) continue;
+                    return (true, $"{q.Name}: no update for {Age(now - updated)}");
                 }
                 return (false, "");
             }
